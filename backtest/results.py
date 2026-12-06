@@ -24,6 +24,7 @@ from backtest.features import (
     CLUSTERED_STATIONARY,
     STATIONARY_TWIN,
     V1_STYLE,
+    first_complete_row,
 )
 from backtest.settings import Settings
 from backtest.simulator import SimResult, buy_and_hold
@@ -45,7 +46,7 @@ def run_results(prices: pd.DataFrame, settings: Settings, out: Path, official_ru
     # Synthetic rehearsal prices never had KEEN's suspensions or limit-down days: fail before the first fit.
     for features in {arm.features for arm in ARMS.values()}:
         X = features(prices, settings)
-        X = X.iloc[int(np.argmax(X.notna().all(axis=1).to_numpy())):]  # after warm-up, as walk_forward starts
+        X = X.iloc[first_complete_row(X):]  # after warm-up, where walk_forward starts
         bad = ~np.isfinite(X.to_numpy())
         if bad.any():
             raise ValueError(f"non-finite {features.__name__} after warm-up in {list(X.columns[bad.any(axis=0)])} "

@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from xgboost import XGBClassifier
 
-from backtest.features import Arm, lag_columns
+from backtest.features import Arm, first_complete_row, lag_columns
 from backtest.selection import (
     CLASSES,
     fit_all_classes,
@@ -57,7 +57,7 @@ def walk_forward(prices: pd.DataFrame, arm: Arm, seed: int, settings: Settings, 
     X = arm.features(prices, settings)
     outside = lag_columns(settings) if arm.lags_outside_clustering else []
     y = triple_barrier_labels(prices["Close"], settings)
-    n, first = len(prices), int(np.argmax(X.notna().all(axis=1).to_numpy()))
+    n, first = len(prices), first_complete_row(X)
     starts = range(first, n - settings.train_rows, settings.step)
     if not starts:
         raise ValueError(f"too few rows ({n}) for one {settings.train_rows}-row training window after "
