@@ -137,6 +137,16 @@ def test_b7_costs_charged_once_per_end_and_never_move_trade_dates():
     assert (stressed.trades.net_return < base.trades.net_return).all()
 
 
+def test_gross_returns_are_exactly_a_cost_free_run_of_the_same_predictions():
+    # results.py saves them as the gross series that cost stresses and break-even are rebuilt from.
+    closes = [100, 100, 102, 102.5, 100.4, 100, 100, 101, 99, 99]
+    preds = [1, 0, 1, 0, 0, 1, 0, 0, 0, 0]
+    free = dataclasses.replace(S, buy_cost_bps=0.0, sell_cost_bps=0.0)
+    pd.testing.assert_series_equal(run(closes, preds).gross_returns, run(closes, preds, free).returns)
+    pd.testing.assert_series_equal(buy_and_hold(series(closes), S).gross_returns,
+                                   buy_and_hold(series(closes), free).returns)
+
+
 def test_b9_minus_one_or_zero_never_gives_negative_position():
     rng = np.random.default_rng(0)
     closes = 100 * np.cumprod(1 + rng.normal(0, 0.02, 300))

@@ -27,8 +27,13 @@ def first_barrier(close, entry: int, settings: Settings) -> tuple[int, int] | No
 @dataclass(frozen=True)
 class SimResult:
     returns: pd.Series  # daily strategy returns, net of costs
+    gross_returns: pd.Series  # the same before costs: costs never change a decision
     position: pd.Series  # position held after each close: 0 or 1
     trades: pd.DataFrame  # entry_date, exit_date, resets, gross_return, net_return
+
+    def on(self, index: pd.Index) -> "SimResult":
+        """Daily series cut to `index`; the trade log is kept whole."""
+        return SimResult(self.returns[index], self.gross_returns[index], self.position[index], self.trades)
 
 
 def simulate(close: pd.Series, predictions: pd.Series, settings: Settings) -> SimResult:
@@ -49,7 +54,7 @@ def _simulate(close, predictions, settings, buy_at_start):
     long_signal = predictions.reindex(close.index).eq(1).to_numpy()
     buy, sell = settings.buy_cost_bps / 1e4, settings.sell_cost_bps / 1e4
     n = len(c)
-    ret, pos = np.zeros(n), np.zeros(n, dtype=int)
+    ret, gross, pos = np.zeros(n), np.zeros(n), np.zeros(n, dtype=int)
     trades = []
     held, pending, entry, review, resets = 0, ("buy" if buy_at_start else None), 0, None, 0
 
@@ -59,7 +64,7 @@ def _simulate(close, predictions, settings, buy_at_start):
 
     for t in range(n):
         if t:
-            ret[t] = held * (c[t] / c[t - 1] - 1)
+            gross[t] = ret[t] = held * (c[t] / c[t - 1] - 1)
         if pending == "buy":
             ret[t] -= buy
             held, entry, resets = 1, t, 0
@@ -88,5 +93,5 @@ def _simulate(close, predictions, settings, buy_at_start):
         pos[t] = held
 
     cols = ["entry_date", "exit_date", "resets", "gross_return", "net_return"]
-    return SimResult(pd.Series(ret, index=close.index), pd.Series(pos, index=close.index),
-                     pd.DataFrame(trades, columns=cols))
+    return SimResult(pd.Series(ret, index=close.index), pd.Series(gross, index=close.index),
+                     pd.Series(pos, index=close.index), pd.DataFrame(trades, columns=cols))

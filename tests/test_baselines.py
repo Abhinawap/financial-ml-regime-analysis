@@ -13,14 +13,14 @@ def prices(n=250, seed=0):
     return pd.DataFrame({"Close": c}, index=pd.bdate_range("2020-01-01", periods=n))
 
 
-def test_both_baselines_cover_the_oos_dates_and_report_trade_counts():
+def test_both_baselines_cover_the_oos_dates_and_trade():
     p = prices()
     oos = p.index[100:220]
     out = baselines(p, oos, S)
     assert set(out) == {"momentum", "mean_reversion"}
     for r in out.values():
         pd.testing.assert_index_equal(r.returns.index, oos)
-        assert r.n_trades == len(r.trades) > 0
+        assert len(r.trades) > 0
         assert r.trades["entry_date"].min() >= oos[0]
 
 

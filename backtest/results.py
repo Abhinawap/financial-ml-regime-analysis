@@ -26,7 +26,7 @@ from backtest.features import (
     V1_STYLE,
 )
 from backtest.settings import Settings
-from backtest.simulator import buy_and_hold, simulate
+from backtest.simulator import SimResult, buy_and_hold
 from backtest.walkforward import walk_forward
 
 ARMS = {"v1_style": V1_STYLE, "stationary_twin": STATIONARY_TWIN,
@@ -52,34 +52,32 @@ def run_results(prices: pd.DataFrame, settings: Settings, out: Path, official_ru
                              f"on {list(X.index[bad.any(axis=1)].date)}")
 
     series, trades, windows = [], [], []
-    free = dataclasses.replace(settings, buy_cost_bps=0.0, sell_cost_bps=0.0)  # costs never change a decision
 
-    def record(run, seed, net, gross, position, trade_log):
-        series.append(pd.DataFrame({"date": net.index, "run": run, "seed": seed, "return": net.to_numpy(),
-                                    "gross_return": gross.to_numpy(), "position": position.to_numpy()}))
-        if not trade_log.empty:  # an empty log has object dtypes that break concat
-            trades.append(trade_log.assign(run=run, seed=seed)[["run", "seed", *trade_log.columns]])
+    def record(run, seed, sim):
+        series.append(pd.DataFrame({"date": sim.returns.index, "run": run, "seed": seed,
+                                    "return": sim.returns.to_numpy(), "gross_return": sim.gross_returns.to_numpy(),
+                                    "position": sim.position.to_numpy()}))
+        if not sim.trades.empty:  # an empty log has object dtypes that break concat
+            trades.append(sim.trades.assign(run=run, seed=seed)[["run", "seed", *sim.trades.columns]])
 
     runs = [(name, arm, False) for name, arm in ARMS.items()]
     runs += [(f"{name}_meta", ARMS[name], True) for name in PRIMARY_PAIR]
     for run, arm, meta in runs:
         for seed in settings.selection_seeds:
             wf = walk_forward(prices, arm, seed, settings, meta=meta)
-            index = wf.returns.index  # the out-of-sample dates, the same for every run
-            gross = simulate(prices["Close"], wf.predictions, free).returns[index]
-            record(run, seed, wf.returns, gross, wf.position, wf.trades)
+            index = wf.predictions.index  # the out-of-sample dates, the same for every run
+            record(run, seed, wf.sim)
             w = wf.windows.assign(run=run, seed=seed, features=wf.windows.features.map(";".join))
             windows.append(w[["run", "seed", *wf.windows.columns]])
 
     close = prices["Close"][index]
     held = buy_and_hold(close, settings)
-    record("buy_and_hold", pd.NA, held.returns, buy_and_hold(close, free).returns, held.position, held.trades)
-    gross_baselines = baselines(prices, index, free)
+    record("buy_and_hold", pd.NA, held)
     for name, b in baselines(prices, index, settings).items():
-        record(name, pd.NA, b.returns, gross_baselines[name].returns, b.position, b.trades)
+        record(name, pd.NA, b)
     # Unscaled, cost-free buy-and-hold: the notebook scales it by each run's average position.
     benchmark = close.pct_change().fillna(0.0)
-    record("benchmark", pd.NA, benchmark, benchmark, pd.Series(1, index=index), held.trades.iloc[:0])
+    record("benchmark", pd.NA, SimResult(benchmark, benchmark, pd.Series(1, index=index), held.trades.iloc[:0]))
 
     git = git_describe()  # before any file is written, so a git failure leaves no partial output
     out.mkdir(parents=True, exist_ok=True)
