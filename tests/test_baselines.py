@@ -2,19 +2,14 @@ import numpy as np
 import pandas as pd
 
 from backtest.baselines import baselines
+from backtest.data import synthetic_prices
 from backtest.settings import Settings
 
 S = Settings()
 
 
-def prices(n=250, seed=0):
-    rng = np.random.default_rng(seed)
-    c = 100 * np.cumprod(1 + rng.normal(0, 0.015, n))
-    return pd.DataFrame({"Close": c}, index=pd.bdate_range("2020-01-01", periods=n))
-
-
 def test_both_baselines_cover_the_oos_dates_and_trade():
-    p = prices()
+    p = synthetic_prices(250)
     oos = p.index[100:220]
     out = baselines(p, oos, S)
     assert set(out) == {"momentum", "mean_reversion"}
@@ -25,7 +20,7 @@ def test_both_baselines_cover_the_oos_dates_and_trade():
 
 
 def test_signals_use_only_data_up_to_the_signal_day():
-    p = prices()
+    p = synthetic_prices(250)
     oos = p.index[100:220]
     changed = p.copy()
     changed.iloc[150:] *= 3  # rewrite the future

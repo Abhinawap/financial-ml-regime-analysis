@@ -12,11 +12,11 @@ import time
 from pathlib import Path
 
 from backtest import analysis as a
+from backtest.data import synthetic_prices
 from backtest.results import ARMS, PRIMARY_PAIR, run_results
 from backtest.settings import Settings
 from docs.img.make_charts import main as make_charts
 from scripts.amendment7 import main as amendment7
-from tests.test_walkforward import prices  # the tests' seeded random walk
 
 
 def analyse(out: Path) -> None:
@@ -46,7 +46,7 @@ def analyse(out: Path) -> None:
 if __name__ == "__main__":
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "results-rehearsal")
     start = time.perf_counter()
-    run_results(prices(1465), Settings(), out, official_run=False)
+    run_results(synthetic_prices(1465), Settings(), out, official_run=False)
     print(f"results command {time.perf_counter() - start:.1f} s -> {out}")
     analyse(out)
     print(f"analysis and charts done -> {out / 'charts'}")

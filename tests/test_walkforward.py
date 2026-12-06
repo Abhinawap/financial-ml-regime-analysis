@@ -7,6 +7,7 @@ import pytest
 from sklearn.base import BaseEstimator
 
 from backtest.baselines import baselines
+from backtest.data import synthetic_prices as prices
 from backtest.features import (
     CLUSTERED_LEVEL,
     CLUSTERED_STATIONARY,
@@ -22,17 +23,6 @@ from backtest.walkforward import triple_barrier_labels, walk_forward
 S = Settings()
 SMALL = dataclasses.replace(S, train_rows=120, test_rows=35, step=35, primary_n_estimators=5, primary_max_depth=2,
                             n_splits=2, n_permutation_repeats=1)
-
-
-def prices(n, seed=0):
-    """Seeded random-walk OHLCV on business days."""
-    rng = np.random.default_rng(seed)
-    c = 100 * np.cumprod(1 + rng.normal(0, 0.015, n))
-    o = c * (1 + rng.normal(0, 0.003, n))
-    return pd.DataFrame(
-        {"Open": o, "High": np.maximum(o, c) * 1.005, "Low": np.minimum(o, c) * 0.995, "Close": c,
-         "Volume": rng.integers(1_000, 10_000, n).astype(float)},
-        index=pd.bdate_range("2020-01-01", periods=n))
 
 
 def run(p, settings=SMALL, seed=42, **kw):
