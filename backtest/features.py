@@ -52,6 +52,11 @@ def level_features(prices: pd.DataFrame, settings: Settings) -> pd.DataFrame:
     return f
 
 
+def first_complete_row(X: pd.DataFrame) -> int:
+    """Position of the first row with no NaN feature: where warm-up ends and walk-forward starts."""
+    return int(np.argmax(X.notna().all(axis=1).to_numpy()))
+
+
 def lag_columns(settings: Settings) -> list[str]:
     return [f"lag_{k}" for k in range(1, settings.n_lags + 1)]
 

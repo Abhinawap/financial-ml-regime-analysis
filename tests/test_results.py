@@ -3,9 +3,9 @@ import dataclasses
 import pandas as pd
 import pytest
 
+from backtest.data import synthetic_prices as prices
 from backtest.results import main, run_results
 from backtest.settings import Settings
-from tests.test_walkforward import prices
 
 # Two windows on the development rows, one seed: the whole command in a few seconds.
 TINY = dataclasses.replace(Settings(), train_rows=400, test_rows=100, step=100, primary_n_estimators=5,

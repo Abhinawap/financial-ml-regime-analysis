@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from xgboost import XGBClassifier
 
-from backtest.features import Arm, lag_columns
+from backtest.features import Arm, first_complete_row, lag_columns
 from backtest.selection import (
     CLASSES,
     fit_all_classes,
@@ -15,7 +15,7 @@ from backtest.selection import (
     select_features,
 )
 from backtest.settings import Settings
-from backtest.simulator import first_barrier, simulate
+from backtest.simulator import SimResult, first_barrier, simulate
 
 
 def triple_barrier_labels(close: pd.Series, settings: Settings) -> pd.Series:
@@ -31,10 +31,8 @@ def triple_barrier_labels(close: pd.Series, settings: Settings) -> pd.Series:
 
 @dataclass(frozen=True)
 class WalkForwardResult:
-    returns: pd.Series  # out-of-sample daily strategy returns, series start to last row
-    position: pd.Series  # position after each close, same index
+    sim: SimResult  # out-of-sample simulation, series start to last row
     predictions: pd.Series  # continuous prediction series (-1/0/+1), same index
-    trades: pd.DataFrame  # simulator trade log
     # train_start, train_end (last window row, before purge), test_start, test_end, fingerprint,
     # features (tuple of the window's selected columns), oof_long_calls (out-of-fold +1 calls the meta-model
     # trained on; 0 means the meta step was skipped; NaN with meta off)
@@ -59,7 +57,7 @@ def walk_forward(prices: pd.DataFrame, arm: Arm, seed: int, settings: Settings, 
     X = arm.features(prices, settings)
     outside = lag_columns(settings) if arm.lags_outside_clustering else []
     y = triple_barrier_labels(prices["Close"], settings)
-    n, first = len(prices), int(np.argmax(X.notna().all(axis=1).to_numpy()))
+    n, first = len(prices), first_complete_row(X)
     starts = range(first, n - settings.train_rows, settings.step)
     if not starts:
         raise ValueError(f"too few rows ({n}) for one {settings.train_rows}-row training window after "
@@ -96,7 +94,7 @@ def walk_forward(prices: pd.DataFrame, arm: Arm, seed: int, settings: Settings, 
         windows.append((X.index[start], X.index[test - 1], X.index[test], X.index[end - 1], fingerprint.hexdigest(),
                         tuple(cols), oof_long_calls))
     predictions = pd.concat(preds)
-    sim = simulate(prices["Close"], predictions, settings)
-    return WalkForwardResult(sim.returns[predictions.index], sim.position[predictions.index], predictions, sim.trades,
+    sim = simulate(prices["Close"], predictions, settings).on(predictions.index)
+    return WalkForwardResult(sim, predictions,
                              pd.DataFrame(windows, columns=["train_start", "train_end", "test_start", "test_end",
                                                             "fingerprint", "features", "oof_long_calls"]))

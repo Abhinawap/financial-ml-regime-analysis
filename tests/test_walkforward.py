@@ -7,6 +7,7 @@ import pytest
 from sklearn.base import BaseEstimator
 
 from backtest.baselines import baselines
+from backtest.data import synthetic_prices as prices
 from backtest.features import (
     CLUSTERED_LEVEL,
     CLUSTERED_STATIONARY,
@@ -24,17 +25,6 @@ SMALL = dataclasses.replace(S, train_rows=120, test_rows=35, step=35, primary_n_
                             n_splits=2, n_permutation_repeats=1)
 
 
-def prices(n, seed=0):
-    """Seeded random-walk OHLCV on business days."""
-    rng = np.random.default_rng(seed)
-    c = 100 * np.cumprod(1 + rng.normal(0, 0.015, n))
-    o = c * (1 + rng.normal(0, 0.003, n))
-    return pd.DataFrame(
-        {"Open": o, "High": np.maximum(o, c) * 1.005, "Low": np.minimum(o, c) * 0.995, "Close": c,
-         "Volume": rng.integers(1_000, 10_000, n).astype(float)},
-        index=pd.bdate_range("2020-01-01", periods=n))
-
-
 def run(p, settings=SMALL, seed=42, **kw):
     return walk_forward(p, V1_STYLE, seed=seed, settings=settings, **kw)
 
@@ -42,11 +32,11 @@ def run(p, settings=SMALL, seed=42, **kw):
 def test_a1_same_inputs_give_identical_series_trades_and_fingerprints():
     p = prices(300)
     a, b = run(p), run(p)
-    pd.testing.assert_series_equal(a.returns, b.returns)
+    pd.testing.assert_series_equal(a.sim.returns, b.sim.returns)
     pd.testing.assert_series_equal(a.predictions, b.predictions)
-    pd.testing.assert_frame_equal(a.trades, b.trades)
+    pd.testing.assert_frame_equal(a.sim.trades, b.sim.trades)
     pd.testing.assert_frame_equal(a.windows, b.windows)
-    assert len(a.windows) > 1 and not a.trades.empty
+    assert len(a.windows) > 1 and not a.sim.trades.empty
 
 
 def corrupt_after(p, row):
@@ -67,7 +57,7 @@ def test_a2_corrupting_prices_after_t_leaves_the_series_up_to_t_unchanged(offset
     t = p.index.get_loc(base.predictions.index[0]) + offset
     bad, T = run(corrupt_after(p, t), SHARP), p.index[t]
     assert base.predictions[:T].nunique() > 1
-    pd.testing.assert_series_equal(bad.returns[:T], base.returns[:T])
+    pd.testing.assert_series_equal(bad.sim.returns[:T], base.sim.returns[:T])
     pd.testing.assert_series_equal(bad.predictions[:T], base.predictions[:T])
     assert not bad.predictions.equals(base.predictions)  # the corruption did reach later rows
 
@@ -128,10 +118,10 @@ def test_a4_position_open_at_a_window_boundary_carries_over_and_next_window_deci
     assert res.windows.test_start[1] == p.index[boundary]
     assert (res.predictions[:p.index[boundary - 1]] == 1).all() and (res.predictions[p.index[boundary]:] == 0).all()
     # Signal on row 30 -> entry 31; timeout reviews every 5 rows: 35 and 40 reset (+1), 45 is in window 1 (0) -> exit 46.
-    assert len(res.trades) == 1
-    t = res.trades.iloc[0]
+    assert len(res.sim.trades) == 1
+    t = res.sim.trades.iloc[0]
     assert (t.entry_date, t.exit_date, t.resets) == (p.index[31], p.index[46], 2)
-    assert (res.position[p.index[31]:p.index[45]] == 1).all() and res.position[p.index[46]] == 0
+    assert (res.sim.position[p.index[31]:p.index[45]] == 1).all() and res.sim.position[p.index[46]] == 0
 
 
 @pytest.mark.parametrize("step", [6, 18])
@@ -152,7 +142,7 @@ def test_a5_series_runs_from_after_first_training_window_to_last_row_with_short_
 
     res = walk_forward(p, Arm(warm_features, lags_outside_clustering=False), seed=42, settings=TINY, model=Stub())
     assert res.windows.train_start[0] == p.index[7]
-    for s in (res.returns, res.position, res.predictions):
+    for s in (res.sim.returns, res.sim.position, res.predictions):
         assert s.index.equals(p.index[7 + 30:])
     # 29 test rows: 12 + 12 + a short final window of 5 ending on the last row.
     assert list(res.windows.test_start) == list(p.index[[37, 49, 61]])
@@ -177,7 +167,7 @@ def test_label_equals_simulator_outcome_of_the_same_single_trade():
 @pytest.mark.parametrize("arm", [V1_STYLE, STATIONARY_TWIN, CLUSTERED_LEVEL, CLUSTERED_STATIONARY])
 def test_each_arm_runs_end_to_end_and_selects_per_window(arm):
     res = walk_forward(prices(300), arm, seed=42, settings=SMALL)
-    assert len(res.windows) > 1 and res.returns.notna().all()
+    assert len(res.windows) > 1 and res.sim.returns.notna().all()
     assert all(0 < len(f) <= SMALL.n_features for f in res.windows.features)
     lags = {f"lag_{k}" for k in range(1, SMALL.n_lags + 1)}
     if arm.lags_outside_clustering:  # 30 unclustered lags alone fill the 15 slots' candidate pool
@@ -239,25 +229,25 @@ def test_meta_trains_only_on_out_of_fold_predictions():
 def test_meta_vetoes_calls_below_threshold_and_keeps_calls_at_it():
     p = prices(300)
     base = run(p)
-    assert not base.trades.empty
+    assert not base.sim.trades.empty
     vetoed = run(p, meta=True, meta_model=MetaStub(0.4))
-    assert vetoed.trades.empty and not (vetoed.predictions == 1).any()
+    assert vetoed.sim.trades.empty and not (vetoed.predictions == 1).any()
     kept = run(p, meta=True, meta_model=MetaStub(0.5))
     pd.testing.assert_series_equal(kept.predictions, base.predictions)
-    pd.testing.assert_frame_equal(kept.trades, base.trades)
+    pd.testing.assert_frame_equal(kept.sim.trades, base.sim.trades)
 
 
 def test_meta_off_is_the_base_run():
     p = prices(300)
     a, b = run(p), run(p, meta=False, meta_model=MetaStub(0.0))
-    pd.testing.assert_series_equal(a.returns, b.returns)
-    pd.testing.assert_frame_equal(a.trades, b.trades)
+    pd.testing.assert_series_equal(a.sim.returns, b.sim.returns)
+    pd.testing.assert_frame_equal(a.sim.trades, b.sim.trades)
 
 
 def test_meta_ablation_runs_end_to_end_with_default_models():
     s = dataclasses.replace(SMALL, meta_n_estimators=5, meta_max_depth=2)
     res = walk_forward(prices(300), V1_STYLE, seed=42, settings=s, meta=True)
-    assert res.returns.notna().all() and res.predictions.isin([-1, 0, 1]).all()
+    assert res.sim.returns.notna().all() and res.predictions.isin([-1, 0, 1]).all()
 
 
 def test_meta_skips_a_window_with_no_out_of_fold_long_calls_and_keeps_the_base_calls():
@@ -283,6 +273,6 @@ def test_every_arm_completes_on_up_flat_and_down_drift(drift, arm, meta):
 
 def test_baselines_cover_the_same_dates_as_the_walk_forward_series():
     p = prices(300)
-    idx = run(p).returns.index
+    idx = run(p).sim.returns.index
     for r in baselines(p, idx, SMALL).values():
         assert (r.returns.index[0], r.returns.index[-1]) == (idx[0], idx[-1])

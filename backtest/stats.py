@@ -64,11 +64,10 @@ def seed_average(series):
 
 
 
-def net_returns(gross_returns, trades, round_trip_bps: float, settings: Settings, n_runs: int = 1):
+def net_returns(gross_returns, trades, round_trip_bps: float, settings: Settings):
     """Gross daily returns minus costs at round_trip_bps, keeping the settings' sell-side gap.
 
     trades: (entry_date, exit_date) pairs; buy cost is charged on the entry day, sell cost on the exit day.
-    n_runs: runs averaged into gross_returns (seed-averaged series pass all runs' trades and n_runs=5).
     """
     gap = settings.sell_cost_bps - settings.buy_cost_bps
     buy, sell = (round_trip_bps - gap) / 2 / 1e4, (round_trip_bps + gap) / 2 / 1e4
@@ -77,14 +76,14 @@ def net_returns(gross_returns, trades, round_trip_bps: float, settings: Settings
         index=[e for e, _ in trades] + [x for _, x in trades],
         dtype=float,
     )
-    costs = costs.groupby(level=0).sum().reindex(gross_returns.index, fill_value=0.0) / n_runs
+    costs = costs.groupby(level=0).sum().reindex(gross_returns.index, fill_value=0.0)
     return gross_returns - costs
 
 
 def break_even_cost(gross_returns, benchmark_returns, positions, trades,
-                    settings: Settings, n_runs: int = 1, windows=None) -> float | None:
+                    settings: Settings, n_runs: int = 1) -> float | None:
     """Round-trip cost in bps at which mean excess return is zero; None if the strategy trails the benchmark gross."""
-    gross_excess = excess_returns(gross_returns, benchmark_returns, positions, windows).mean()
+    gross_excess = excess_returns(gross_returns, benchmark_returns, positions).mean()
     if gross_excess < 0:
         return None
     if not trades:
