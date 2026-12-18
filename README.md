@@ -181,7 +181,7 @@ The spec, every setting and the pass/fail rules were committed before the offici
 
 The tag is the code that ran. Later changes to `backtest/` are refactors ([#29](https://github.com/Abhinawap/financial-ml-regime-analysis/issues/29)) checked to give byte-identical rehearsal outputs.
 
-**What this does not prove.** The data was not unseen. The first version's results, the price path and every figure quoted while planning came from the same out-of-sample period. Pre-registration proves the analysis plan came before these results, not that the data was fresh. The spec's planned second pass, on one liquid asset nobody has looked at, is the test that would.
+**What this does not prove.** The data was not unseen. The first version's results, the price path and every figure quoted while planning came from the same out-of-sample period. Pre-registration proves the analysis plan came before these results, not that the data was fresh. A rerun on one liquid asset nobody has looked at would; it has not been done.
 
 <details>
 <summary><b>Amendments, deviations and data</b></summary>
